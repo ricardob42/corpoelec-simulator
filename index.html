@@ -1,0 +1,2315 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CORPOELEC SIMULATOR: Centro Nacional de Despacho (SEN)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: JetBrains Mono & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet">
+  
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            scada: {
+              bg: '#080d14',
+              panel: '#0c1420',
+              panelLight: '#111d2e',
+              border: '#1c3352',
+              cyan: '#00f0ff',
+              amber: '#ffb703',
+              red: '#ff2a5f',
+              green: '#00e676'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --scada-bg: #080d14;
+      --scada-panel: #0c1420;
+      --scada-cyan: #00f0ff;
+      --scada-amber: #ffb703;
+      --scada-red: #ff2a5f;
+      --scada-green: #00e676;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: var(--scada-bg);
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(circle at 50% 0%, rgba(0, 240, 255, 0.06) 0%, transparent 55%),
+        linear-gradient(rgba(18, 36, 58, 0.25) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(18, 36, 58, 0.25) 1px, transparent 1px);
+      background-size: 100% 100%, 28px 28px, 28px 28px;
+    }
+
+    /* Subtle CRT Scanline Overlay */
+    .crt-overlay {
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      z-index: 45;
+      background: linear-gradient(
+        rgba(18, 16, 16, 0) 50%, 
+        rgba(0, 0, 0, 0.18) 50%
+      );
+      background-size: 100% 4px;
+      opacity: 0.45;
+    }
+
+    /* Telemetry Panel Glows */
+    .scada-card {
+      background: rgba(12, 20, 32, 0.92);
+      border: 1px solid #1c3352;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(0, 240, 255, 0.08);
+      backdrop-filter: blur(8px);
+    }
+
+    .scada-card-cyan {
+      border-color: rgba(0, 240, 255, 0.45);
+      box-shadow: 0 0 18px rgba(0, 240, 255, 0.12), inset 0 0 12px rgba(0, 240, 255, 0.05);
+    }
+
+    .scada-card-amber {
+      border-color: rgba(255, 183, 3, 0.55);
+      box-shadow: 0 0 18px rgba(255, 183, 3, 0.15), inset 0 0 12px rgba(255, 183, 3, 0.06);
+    }
+
+    .scada-card-red {
+      border-color: rgba(255, 42, 95, 0.75);
+      box-shadow: 0 0 24px rgba(255, 42, 95, 0.25), inset 0 0 14px rgba(255, 42, 95, 0.1);
+      animation: pulseRedBorder 1.2s infinite alternate;
+    }
+
+    @keyframes pulseRedBorder {
+      from { border-color: rgba(255, 42, 95, 0.55); box-shadow: 0 0 12px rgba(255, 42, 95, 0.2); }
+      to { border-color: rgba(255, 42, 95, 1); box-shadow: 0 0 28px rgba(255, 42, 95, 0.45); }
+    }
+
+    /* SVG Map Styling */
+    .state-shape {
+      cursor: pointer;
+      transition: fill 0.22s ease, stroke 0.22s ease, filter 0.22s ease, transform 0.15s ease;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+    }
+
+    .state-shape:hover {
+      filter: brightness(1.22) drop-shadow(0 0 6px rgba(0, 240, 255, 0.6));
+      stroke: #ffffff !important;
+      stroke-width: 2.2px !important;
+    }
+
+    .state-selected {
+      stroke: #ffffff !important;
+      stroke-width: 2.4px !important;
+      filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.55));
+    }
+
+    /* Animated Transmission Lines from Guri */
+    .tx-line-active {
+      stroke: #00f0ff;
+      stroke-width: 2;
+      stroke-dasharray: 8 6;
+      animation: flowEnergy 1.1s linear infinite;
+      opacity: 0.75;
+      pointer-events: none;
+    }
+
+    .tx-line-overload {
+      stroke: #ff2a5f;
+      stroke-width: 2.4;
+      stroke-dasharray: 6 4;
+      animation: flowEnergy 0.45s linear infinite;
+      opacity: 0.95;
+      pointer-events: none;
+    }
+
+    .tx-line-dim {
+      stroke: #243b55;
+      stroke-width: 1.3;
+      stroke-dasharray: 4 6;
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    @keyframes flowEnergy {
+      to { stroke-dashoffset: -28; }
+    }
+
+    @keyframes guriPulse {
+      0%, 100% { r: 7; opacity: 0.9; }
+      50% { r: 13; opacity: 0.25; }
+    }
+
+    .guri-ring {
+      animation: guriPulse 2s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    /* Custom Scrollbar for State Matrix */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #080d14;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e3a5f;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #00f0ff;
+    }
+
+    /* News Ticker Animation */
+    @keyframes tickerScroll {
+      0% { transform: translateX(0%); }
+      100% { transform: translateX(-50%); }
+    }
+
+    .ticker-track {
+      display: inline-flex;
+      white-space: nowrap;
+      animation: tickerScroll 36s linear infinite;
+    }
+
+    .ticker-track:hover {
+      animation-play-state: paused;
+    }
+
+    /* Screen Shake for Blackout / Protest */
+    @keyframes shakeScreen {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-4px, 3px); }
+      40% { transform: translate(4px, -3px); }
+      60% { transform: translate(-3px, -2px); }
+      80% { transform: translate(3px, 2px); }
+    }
+
+    .shake-effect {
+      animation: shakeScreen 0.35s ease-in-out;
+    }
+
+    /* Brownout visual filter when Bajon 85V is active */
+    .brownout-active {
+      filter: sepia(0.18) brightness(0.92) contrast(1.04);
+    }
+  </style>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+</head>
+<body class="min-h-screen flex flex-col justify-between select-none">
+
+  <!-- Subtle CRT Scanlines -->
+  <div class="crt-overlay" id="crtOverlay"></div>
+
+  <!-- ===================================================================== -->
+  <!-- TOP SCADA TELEMETRY HEADER                                            -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-30 bg-[#080d14]/95 border-b border-[#1c3352] backdrop-blur-md px-3 py-2 lg:px-5">
+    <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2 lg:gap-4">
+      
+      <!-- Brand & Shift Clock -->
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2 bg-[#0e1a2b] border border-cyan-500/40 rounded-lg px-2.5 py-1.5 shadow-[0_0_12px_rgba(0,240,255,0.15)]">
+          <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_8px_#00f0ff]"></span>
+          <div>
+            <div class="font-mono text-xs sm:text-sm font-extrabold tracking-wider text-cyan-400 leading-none">
+              CORPOELEC <span class="text-amber-400">// SEN</span>
+            </div>
+            <div class="font-mono text-[10px] text-slate-400 tracking-widest mt-0.5">
+              DESPACHO GURI-765kV
+            </div>
+          </div>
+        </div>
+
+        <!-- Shift Day & Simulated Time -->
+        <div class="bg-[#0c1420] border border-[#1c3352] rounded-lg px-2.5 py-1 font-mono">
+          <div class="flex items-center gap-1.5 text-[10px] text-slate-400 uppercase">
+            <span id="modeBadge" class="text-cyan-400 font-bold">CAMPAÑA</span>
+            <span>•</span>
+            <span id="dayLabel" class="text-amber-400 font-bold">DÍA 1/5</span>
+          </div>
+          <div class="text-sm sm:text-base font-extrabold text-white tracking-wider" id="simClock">
+            06:00 <span class="text-[10px] text-slate-400 font-normal">VET</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Core Telemetry Gauges (Generation vs Demand, Frequency + Oscilloscope, Instability) -->
+      <div class="flex-1 grid grid-cols-2 md:grid-cols-3 gap-2 min-w-[280px] max-w-4xl">
+        
+        <!-- 1. Generation vs Demand (MW) -->
+        <div id="powerCard" class="scada-card rounded-lg px-2.5 py-1.5 flex flex-col justify-between">
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>DEMANDA / GEN (MW)</span>
+            <span id="mwDeltaBadge" class="font-bold text-emerald-400">+1,200 MW</span>
+          </div>
+          <div class="flex items-baseline justify-between gap-1 my-0.5 font-mono">
+            <span id="demandDisplay" class="text-sm sm:text-base font-extrabold text-cyan-300">13,600</span>
+            <span class="text-xs text-slate-500">/</span>
+            <span id="genDisplay" class="text-sm sm:text-base font-extrabold text-amber-300">14,800 MW</span>
+          </div>
+          <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-700/70">
+            <div id="loadBar" class="h-full bg-cyan-400 transition-all duration-150" style="width: 82%"></div>
+          </div>
+        </div>
+
+        <!-- 2. System Frequency (60.00 Hz) + Real-Time Oscilloscope -->
+        <div id="freqCard" class="scada-card rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+          <div class="flex flex-col justify-between">
+            <div class="flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
+              <span id="freqLed" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              <span>FRECUENCIA</span>
+            </div>
+            <div id="freqDisplay" class="font-mono text-base sm:text-lg font-extrabold text-cyan-400 tracking-tight leading-tight">
+              60.00 <span class="text-xs font-normal">Hz</span>
+            </div>
+            <div class="font-mono text-[9px] text-slate-500">CRÍTICO: &lt;58.50 Hz</div>
+          </div>
+          <!-- Live Oscilloscope Canvas -->
+          <div class="w-20 sm:w-28 h-11 bg-[#050910] border border-slate-700/80 rounded overflow-hidden relative flex-shrink-0">
+            <canvas id="oscilloscopeCanvas" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+
+        <!-- 3. National Instability & Reservoir Level -->
+        <div id="instabilityCard" class="col-span-2 md:col-span-1 scada-card rounded-lg px-2.5 py-1.5 flex flex-col justify-between">
+          <div class="flex items-center justify-between text-[10px] font-mono">
+            <span class="text-slate-400">INESTABILIDAD NAC.</span>
+            <span id="instabilityDisplay" class="font-extrabold text-amber-400">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700/70 my-1">
+            <div id="instabilityBar" class="h-full bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-200" style="width: 0%"></div>
+          </div>
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>COTA GURI: <strong id="cotaDisplay" class="text-cyan-300">268.4m</strong></span>
+            <span>SIN LUZ: <strong id="darkCountDisplay" class="text-rose-400">0/24</strong></span>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Audio & Pause Controls -->
+      <div class="flex items-center gap-1.5">
+        <button id="btnMute" title="Silenciar / Activar Audio (M)" class="p-2.5 rounded-lg bg-[#0e1a2b] hover:bg-[#162842] border border-[#1c3352] text-cyan-400 transition active:scale-95">
+          <svg id="iconSoundOn" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
+          </svg>
+          <svg id="iconSoundOff" class="w-4 h-4 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>
+          </svg>
+        </button>
+        <button id="btnPause" title="Pausar / Reanudar (Espacio)" class="p-2.5 rounded-lg bg-[#0e1a2b] hover:bg-[#162842] border border-[#1c3352] text-amber-400 transition active:scale-95 font-mono text-xs font-bold">
+          II
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN CONTROL ROOM WORKSPACE                                           -->
+  <!-- ===================================================================== -->
+  <main id="mainWorkspace" class="flex-1 max-w-[1600px] w-full mx-auto p-2.5 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4">
+    
+    <!-- LEFT / CENTER COLUMN: Interactive Map + Emergency Banner + Special Ops (7-8 cols) -->
+    <section class="lg:col-span-7 xl:col-span-8 flex flex-col gap-3">
+      
+      <!-- Dynamic Emergency Event / Official Excuse Banner -->
+      <div id="eventBanner" class="hidden scada-card scada-card-amber rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 transition-all">
+        <div class="flex items-center gap-3">
+          <div id="eventIcon" class="text-2xl sm:text-3xl flex-shrink-0">⚠️</div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span id="eventTag" class="px-1.5 py-0.5 text-[10px] font-mono font-extrabold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                ALERTA SEN
+              </span>
+              <h3 id="eventTitle" class="font-mono text-xs sm:text-sm font-extrabold text-white tracking-wide">
+                EVENTO EN CURSO
+              </h3>
+            </div>
+            <p id="eventDesc" class="text-xs text-slate-300 mt-0.5">
+              Descripción de la contingencia eléctrica.
+            </p>
+          </div>
+        </div>
+        <div class="text-right font-mono flex-shrink-0">
+          <div class="text-[10px] text-slate-400">RESTANTE</div>
+          <div id="eventTimer" class="text-sm sm:text-base font-extrabold text-amber-400">18s</div>
+        </div>
+      </div>
+
+      <!-- Interactive SVG Map Container -->
+      <div class="scada-card rounded-xl p-2.5 sm:p-3.5 relative flex-1 flex flex-col justify-between min-h-[340px] sm:min-h-[430px]">
+        
+        <!-- Map Top Overlay Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-1 z-10">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 font-mono text-[10px] sm:text-xs font-bold text-cyan-300">
+              MAPA SINÓPTICO NACIONAL (24 ENTIDADES)
+            </span>
+            <span class="hidden sm:inline text-[11px] text-slate-400">
+              Clic en un estado para cortar o restituir carga
+            </span>
+          </div>
+          <!-- Map Legend -->
+          <div class="flex items-center gap-2.5 text-[10px] font-mono">
+            <span class="flex items-center gap-1 text-cyan-300">
+              <span class="w-2.5 h-2.5 rounded-sm bg-cyan-500/40 border border-cyan-400"></span> CON LUZ
+            </span>
+            <span class="flex items-center gap-1 text-slate-400">
+              <span class="w-2.5 h-2.5 rounded-sm bg-slate-800 border border-slate-600"></span> RACIONADO
+            </span>
+            <span class="flex items-center gap-1 text-rose-400">
+              <span class="w-2.5 h-2.5 rounded-sm bg-rose-500/50 border border-rose-400"></span> MALESTAR ALTO
+            </span>
+          </div>
+        </div>
+
+        <!-- SVG Map of Venezuela -->
+        <div class="relative w-full flex-1 flex items-center justify-center overflow-hidden">
+          <svg id="venezuelaMap" viewBox="0 0 880 610" class="w-full h-full max-h-[500px] drop-shadow-[0_0_25px_rgba(0,240,255,0.08)]" role="img" aria-label="Mapa eléctrico interactivo de Venezuela">
+            <defs>
+              <!-- Diagonal Hatch Pattern for Blackout States -->
+              <pattern id="blackoutHatch" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+                <rect width="8" height="8" fill="#0f172a"/>
+                <line x1="0" y1="0" x2="0" y2="8" stroke="#1e293b" stroke-width="3"/>
+              </pattern>
+              <!-- Radial Glow for Guri Dam -->
+              <radialGradient id="guriGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#00f0ff" stop-opacity="0.95"/>
+                <stop offset="50%" stop-color="#00f0ff" stop-opacity="0.3"/>
+                <stop offset="100%" stop-color="#00f0ff" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+
+            <!-- Caribbean Sea / Atlantic Subtle Grid Labels -->
+            <text x="330" y="34" fill="#1e3a5f" font-family="JetBrains Mono" font-size="11" font-weight="700" letter-spacing="4">MAR CARIBE</text>
+            <text x="735" y="105" fill="#1e3a5f" font-family="JetBrains Mono" font-size="10" font-weight="700" letter-spacing="3">OCÉANO ATLÁNTICO</text>
+
+            <!-- Layer 1: State Polygons (Populated dynamically by JS) -->
+            <g id="mapStatesLayer"></g>
+
+            <!-- Layer 2: Lake Maracaibo Silhouette inside Zulia -->
+            <path d="M148,112 L177,108 L191,144 L181,184 L151,187 L138,149 Z" fill="#06101d" stroke="#164e63" stroke-width="1.2" pointer-events="none"/>
+            <text x="164" y="152" fill="#22d3ee" opacity="0.35" font-family="JetBrains Mono" font-size="7" text-anchor="middle" pointer-events="none">LAGO</text>
+
+            <!-- Layer 3: High-Voltage 765kV Transmission Lines from Guri -->
+            <g id="mapTransmissionLayer"></g>
+
+            <!-- Layer 4: Guri Dam Generator Hub Marker (Bolívar) -->
+            <g id="guriHubMarker" transform="translate(625, 340)" pointer-events="none">
+              <circle cx="0" cy="0" r="18" fill="url(#guriGlow)"/>
+              <circle cx="0" cy="0" r="8" fill="none" stroke="#00f0ff" stroke-width="1.5" class="guri-ring"/>
+              <circle cx="0" cy="0" r="4.5" fill="#ffb703" stroke="#080d14" stroke-width="1.2"/>
+              <rect x="-34" y="9" width="68" height="14" rx="3" fill="#080d14" fill-opacity="0.88" stroke="#00f0ff" stroke-width="0.8"/>
+              <text x="0" y="19" fill="#00f0ff" font-family="JetBrains Mono" font-size="8" font-weight="800" text-anchor="middle">⚡ GURI HQ</text>
+            </g>
+
+            <!-- Layer 5: State Labels, Outage Icons & Unrest Badges (Populated by JS) -->
+            <g id="mapLabelsLayer" pointer-events="none"></g>
+          </svg>
+        </div>
+
+        <!-- Quick Hint Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1c3352]/70 text-[11px] font-mono text-slate-400">
+          <span>💡 TIP: Rota los cortes antes de que el malestar llegue al <strong class="text-rose-400">100%</strong> o estallará un cacerolazo.</span>
+          <span class="hidden md:inline text-slate-500">ATAJOS: [1-4] Operaciones • [ESPACIO] Pausa • [M] Audio</span>
+        </div>
+      </div>
+
+      <!-- Special Operations Control Deck (4 Tactical Buttons) -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+        
+        <!-- Op 1: Bajón Controlado (85V) -->
+        <button id="opBrownout" class="op-btn scada-card hover:border-amber-400/80 rounded-xl p-2.5 text-left relative overflow-hidden transition active:scale-95 group">
+          <div id="cdBrownout" class="absolute inset-0 bg-slate-950/85 flex items-center justify-center font-mono text-sm font-extrabold text-amber-400 hidden z-10">28s</div>
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-lg">⚡</span>
+            <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 group-hover:text-amber-300">[1]</span>
+          </div>
+          <div class="font-mono text-xs font-extrabold text-amber-300 leading-tight">Bajón Controlado (85V)</div>
+          <p class="text-[10px] text-slate-400 mt-1 leading-snug">-25% demanda MW por 12s sin apagar estados.</p>
+        </button>
+
+        <!-- Op 2: Prender Termoeléctricas -->
+        <button id="opThermal" class="op-btn scada-card hover:border-cyan-400/80 rounded-xl p-2.5 text-left relative overflow-hidden transition active:scale-95 group">
+          <div id="cdThermal" class="absolute inset-0 bg-slate-950/85 flex items-center justify-center font-mono text-sm font-extrabold text-cyan-400 hidden z-10">35s</div>
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-lg">🔋</span>
+            <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 group-hover:text-cyan-300">[2]</span>
+          </div>
+          <div class="font-mono text-xs font-extrabold text-cyan-300 leading-tight">Prender Termoeléctricas</div>
+          <p class="text-[10px] text-slate-400 mt-1 leading-snug">+3,200 MW extra (Planta Centro/Tacoa) por 15s.</p>
+        </button>
+
+        <!-- Op 3: Rueda de Prensa -->
+        <button id="opPress" class="op-btn scada-card hover:border-purple-400/80 rounded-xl p-2.5 text-left relative overflow-hidden transition active:scale-95 group">
+          <div id="cdPress" class="absolute inset-0 bg-slate-950/85 flex items-center justify-center font-mono text-sm font-extrabold text-purple-400 hidden z-10">30s</div>
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-lg">🎙️</span>
+            <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 group-hover:text-purple-300">[3]</span>
+          </div>
+          <div class="font-mono text-xs font-extrabold text-purple-300 leading-tight">Rueda de Prensa</div>
+          <p class="text-[10px] text-slate-400 mt-1 leading-snug">-18% Inestabilidad Nacional con excusa oficial.</p>
+        </button>
+
+        <!-- Op 4: Cuadrilla Express -->
+        <button id="opCrew" class="op-btn scada-card hover:border-emerald-400/80 rounded-xl p-2.5 text-left relative overflow-hidden transition active:scale-95 group">
+          <div id="cdCrew" class="absolute inset-0 bg-slate-950/85 flex items-center justify-center font-mono text-sm font-extrabold text-emerald-400 hidden z-10">22s</div>
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-lg">🛠️</span>
+            <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 group-hover:text-emerald-300">[4]</span>
+          </div>
+          <div class="font-mono text-xs font-extrabold text-emerald-300 leading-tight">Cuadrilla Express</div>
+          <p class="text-[10px] text-slate-400 mt-1 leading-snug">Enfría -45% el malestar del estado más crítico.</p>
+        </button>
+
+      </div>
+
+    </section>
+
+    <!-- RIGHT COLUMN: State Inspector + 24-State Circuit Matrix (5-4 cols) -->
+    <aside class="lg:col-span-5 xl:col-span-4 flex flex-col gap-3">
+      
+      <!-- Entity Telemetry Inspector Panel -->
+      <div id="inspectorCard" class="scada-card scada-card-cyan rounded-xl p-3.5">
+        <div class="flex items-center justify-between border-b border-[#1c3352] pb-2 mb-2.5">
+          <div>
+            <span class="font-mono text-[10px] text-cyan-400 tracking-widest uppercase">INSPECTOR DE SUBESTACIÓN</span>
+            <h2 id="inspName" class="text-base sm:text-lg font-extrabold text-white leading-tight">Zulia</h2>
+          </div>
+          <span id="inspStatusBadge" class="px-2.5 py-1 rounded-md font-mono text-[11px] font-extrabold bg-cyan-500/20 text-cyan-300 border border-cyan-400/50">
+            ENERGIZADO
+          </span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center font-mono mb-3">
+          <div class="bg-[#080d14] border border-[#1c3352] rounded-lg p-2">
+            <div class="text-[10px] text-slate-400">CAPITAL</div>
+            <div id="inspCapital" class="text-xs font-bold text-slate-200 truncate mt-0.5">Maracaibo</div>
+          </div>
+          <div class="bg-[#080d14] border border-[#1c3352] rounded-lg p-2">
+            <div class="text-[10px] text-slate-400">DEMANDA</div>
+            <div id="inspDemand" class="text-xs font-extrabold text-amber-300 mt-0.5">2,450 MW</div>
+          </div>
+          <div class="bg-[#080d14] border border-[#1c3352] rounded-lg p-2">
+            <div class="text-[10px] text-slate-400">TEMP. AMB</div>
+            <div id="inspTemp" class="text-xs font-extrabold text-rose-400 mt-0.5">41°C</div>
+          </div>
+        </div>
+
+        <!-- Unrest / Heat Meter -->
+        <div class="mb-3">
+          <div class="flex items-center justify-between font-mono text-xs mb-1">
+            <span class="text-slate-400">MALESTAR / CALOR SOCIAL</span>
+            <span id="inspUnrestText" class="font-extrabold text-emerald-400">0%</span>
+          </div>
+          <div class="w-full h-3 bg-[#080d14] rounded-full overflow-hidden border border-[#1c3352]">
+            <div id="inspUnrestBar" class="h-full bg-emerald-400 transition-all duration-150" style="width: 0%"></div>
+          </div>
+          <div id="inspNote" class="text-[11px] text-slate-400 mt-1 font-mono">
+            Servicio estable. Enfriamiento activo.
+          </div>
+        </div>
+
+        <!-- Direct Breaker Switch Button for Inspected State -->
+        <button id="inspToggleBtn" class="w-full py-2.5 px-4 rounded-lg font-mono text-xs sm:text-sm font-extrabold uppercase tracking-wider transition active:scale-98 flex items-center justify-center gap-2 bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/60">
+          <span>⚡ EJECUTAR CORTE DE CARGA</span>
+        </button>
+      </div>
+
+      <!-- 24-State Rapid Circuit Matrix -->
+      <div class="scada-card rounded-xl p-3 flex-1 flex flex-col min-h-[280px] max-h-[450px]">
+        <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[#1c3352]">
+          <span class="font-mono text-xs font-extrabold text-slate-200 tracking-wide">
+            CIRCUITOS REGIONALES (24)
+          </span>
+          <!-- Sort Selector -->
+          <div class="flex items-center gap-1 font-mono text-[10px]">
+            <button data-sort="unrest" class="sort-btn px-2 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold">
+              MALESTAR
+            </button>
+            <button data-sort="mw" class="sort-btn px-2 py-1 rounded bg-slate-800/80 text-slate-400 border border-slate-700 hover:text-white">
+              MW
+            </button>
+            <button data-sort="name" class="sort-btn px-2 py-1 rounded bg-slate-800/80 text-slate-400 border border-slate-700 hover:text-white">
+              A-Z
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrollable List of 24 States -->
+        <div id="stateListContainer" class="flex-1 overflow-y-auto pr-1 space-y-1.5">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+
+    </aside>
+
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- BOTTOM TELETYPE NEWS TICKER                                           -->
+  <!-- ===================================================================== -->
+  <footer class="sticky bottom-0 z-30 bg-[#060a10] border-t border-[#1c3352] h-9 flex items-center overflow-hidden">
+    <div class="bg-amber-500 text-slate-950 font-mono text-xs font-extrabold px-3 h-full flex items-center gap-1.5 flex-shrink-0 z-10">
+      <span class="w-2 h-2 rounded-full bg-slate-950 animate-ping"></span>
+      <span>TELETIPO SEN</span>
+    </div>
+    <div class="flex-1 overflow-hidden relative h-full flex items-center">
+      <div id="newsTickerTrack" class="ticker-track font-mono text-xs text-cyan-200">
+        <!-- Populated dynamically by JS -->
+      </div>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- START / MODE SELECTION MODAL                                          -->
+  <!-- ===================================================================== -->
+  <div id="startModal" class="fixed inset-0 z-50 bg-[#05080e]/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <div class="scada-card scada-card-cyan rounded-2xl max-w-2xl w-full p-5 sm:p-7 my-auto relative">
+      
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <span class="px-2.5 py-1 rounded-md bg-cyan-500/15 border border-cyan-500/40 font-mono text-xs font-extrabold text-cyan-300">
+          SISTEMA ELÉCTRICO NACIONAL • VENEZUELA
+        </span>
+        <span class="font-mono text-xs text-amber-400 font-bold" id="highScoreBadge">
+          RÉCORD INFINITO: 0.0 HRS
+        </span>
+      </div>
+
+      <h1 class="font-mono text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+        CORPOELEC <span class="text-cyan-400">SIMULATOR</span>
+      </h1>
+      <p class="font-mono text-xs sm:text-sm text-amber-300 font-semibold mt-0.5">
+        Centro Nacional de Despacho (Represa del Guri)
+      </p>
+
+      <div class="mt-4 space-y-2.5 text-xs sm:text-sm text-slate-300 bg-[#080d14]/90 border border-[#1c3352] rounded-xl p-3.5 sm:p-4">
+        <p>
+          Eres el <strong class="text-white">Operador en Jefe del SEN</strong>. La demanda nacional supera la generación disponible en el Guri. Tu misión es aplicar <strong class="text-cyan-300">Administración de Carga (cortes rotativos)</strong> en los 24 estados para evitar un colapso total.
+        </p>
+        <ul class="space-y-1.5 text-xs font-mono text-slate-300 pt-1">
+          <li class="flex items-start gap-2">
+            <span class="text-cyan-400 font-bold">⚡ FRECUENCIA (60.00 Hz):</span>
+            <span>Si la demanda supera los MW disponibles, la frecuencia cae. Bajo <strong class="text-rose-400">58.50 Hz</strong> ocurre un <strong>APAGÓN NACIONAL</strong>.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-amber-400 font-bold">🔥 MALESTAR POR ESTADO:</span>
+            <span>Los estados sin luz acumulan calor y malestar (más rápido en Zulia, Oriente y Caracas). Al <strong class="text-rose-400">100%</strong> estalla un cacerolazo que dispara la Inestabilidad Nacional.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-emerald-400 font-bold">🎛️ OPERACIONES TÁCTICAS:</span>
+            <span>Usa el <em>Bajón de 85V</em>, <em>Termoeléctricas</em>, <em>Ruedas de Prensa</em> y <em>Cuadrillas</em> para sobrevivir a iguanas, olas de calor y fallas en 765 kV.</span>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Game Mode Selector Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5">
+        <button id="btnStartCampaign" class="p-4 rounded-xl bg-gradient-to-br from-cyan-950/90 to-slate-900 hover:from-cyan-900/90 hover:to-slate-800 border-2 border-cyan-400/70 hover:border-cyan-300 text-left transition active:scale-98 shadow-[0_0_20px_rgba(0,240,255,0.18)]">
+          <div class="flex items-center justify-between font-mono text-xs text-cyan-300 font-bold mb-1">
+            <span>MODO CAMPAÑA</span>
+            <span>5 DÍAS</span>
+          </div>
+          <div class="font-mono text-base font-extrabold text-white">5 Días de Crisis</div>
+          <p class="text-xs text-slate-300 mt-1">
+            Supera 5 jornadas consecutivas con cota del Guri descendente y contingencias cada vez más intensas.
+          </p>
+        </button>
+
+        <button id="btnStartEndless" class="p-4 rounded-xl bg-gradient-to-br from-amber-950/70 to-slate-900 hover:from-amber-900/70 hover:to-slate-800 border-2 border-amber-400/60 hover:border-amber-300 text-left transition active:scale-98 shadow-[0_0_20px_rgba(255,183,3,0.14)]">
+          <div class="flex items-center justify-between font-mono text-xs text-amber-300 font-bold mb-1">
+            <span>MODO INFINITO</span>
+            <span>RESISTENCIA</span>
+          </div>
+          <div class="font-mono text-base font-extrabold text-white">Resistencia SEN</div>
+          <p class="text-xs text-slate-300 mt-1">
+            Aguanta tantas horas como sea posible mientras la red se degrada. Guarda tu récord de guardia.
+          </p>
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- INTER-DAY SHIFT CHECKPOINT MODAL (CAMPAIGN)                           -->
+  <!-- ===================================================================== -->
+  <div id="dayTransitionModal" class="hidden fixed inset-0 z-50 bg-[#05080e]/90 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="scada-card scada-card-cyan rounded-2xl max-w-md w-full p-6 text-center">
+      <div class="inline-block px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 font-mono text-xs font-extrabold text-emerald-300 mb-2">
+        GUARDIA COMPLETADA
+      </div>
+      <h2 id="dayModalTitle" class="font-mono text-2xl font-extrabold text-white">DÍA 1 SUPERADO</h2>
+      <p id="dayModalSubtitle" class="text-xs sm:text-sm text-slate-300 mt-1">
+        El Sistema Eléctrico Nacional ha resistido las últimas 24 horas.
+      </p>
+
+      <div class="bg-[#080d14] border border-[#1c3352] rounded-xl p-3.5 my-4 font-mono text-xs space-y-2 text-left">
+        <div class="flex justify-between">
+          <span class="text-slate-400">NUEVA COTA DEL GURI:</span>
+          <span id="dayModalCota" class="text-amber-400 font-bold">266.8 m.s.n.m.</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-400">GENERACIÓN DISPONIBLE:</span>
+          <span id="dayModalGen" class="text-cyan-300 font-bold">14,100 MW</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-400">INESTABILIDAD ACTUAL:</span>
+          <span id="dayModalInstab" class="text-white font-bold">24%</span>
+        </div>
+      </div>
+
+      <button id="btnNextDay" class="w-full py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono text-sm font-extrabold tracking-wider transition active:scale-98">
+        INICIAR SIGUIENTE JORNADA ▶
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- PAUSE OVERLAY MODAL                                                   -->
+  <!-- ===================================================================== -->
+  <div id="pauseModal" class="hidden fixed inset-0 z-50 bg-[#05080e]/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="scada-card scada-card-amber rounded-2xl max-w-sm w-full p-6 text-center">
+      <div class="text-3xl mb-2">⏸️</div>
+      <h2 class="font-mono text-xl font-extrabold text-amber-300">DESPACHO EN PAUSA</h2>
+      <p class="text-xs text-slate-300 mt-1 mb-5">Telemetría congelada. Presiona Espacio o el botón para continuar.</p>
+      <div class="space-y-2">
+        <button id="btnResume" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-mono text-xs font-extrabold">
+          REANUDAR OPERACIONES
+        </button>
+        <button id="btnQuitToMenu" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-xs font-bold">
+          ABANDONAR GUARDIA
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- GAME OVER / VICTORY SUMMARY MODAL                                     -->
+  <!-- ===================================================================== -->
+  <div id="endModal" class="hidden fixed inset-0 z-50 bg-[#05080e]/95 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <div id="endModalCard" class="scada-card scada-card-red rounded-2xl max-w-lg w-full p-5 sm:p-7 my-auto text-center">
+      
+      <div id="endBadge" class="inline-block px-3 py-1 rounded-md bg-rose-500/20 border border-rose-500/50 font-mono text-xs font-extrabold text-rose-300 mb-2">
+        COLAPSO DEL SISTEMA • 0.00 Hz
+      </div>
+
+      <h2 id="endTitle" class="font-mono text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+        ¡APAGÓN NACIONAL!
+      </h2>
+      <p id="endReason" class="text-xs sm:text-sm text-slate-300 mt-1.5">
+        La frecuencia cayó por debajo de 58.50 Hz y disparó las protecciones del Guri. Todo el país quedó a oscuras.
+      </p>
+
+      <!-- Shift Statistics Grid -->
+      <div class="grid grid-cols-2 gap-2.5 my-5 font-mono text-left">
+        <div class="bg-[#080d14] border border-[#1c3352] rounded-xl p-3">
+          <div class="text-[10px] text-slate-400">HORAS SOBREVIVIDAS</div>
+          <div id="statHours" class="text-lg sm:text-xl font-extrabold text-cyan-400 mt-0.5">0.0 hrs</div>
+        </div>
+        <div class="bg-[#080d14] border border-[#1c3352] rounded-xl p-3">
+          <div class="text-[10px] text-slate-400">ENERGÍA RACIONADA</div>
+          <div id="statMwh" class="text-lg sm:text-xl font-extrabold text-amber-400 mt-0.5">0 MWh</div>
+        </div>
+        <div class="bg-[#080d14] border border-[#1c3352] rounded-xl p-3">
+          <div class="text-[10px] text-slate-400">CORTES EJECUTADOS</div>
+          <div id="statCuts" class="text-lg sm:text-xl font-extrabold text-emerald-400 mt-0.5">0 maniobras</div>
+        </div>
+        <div class="bg-[#080d14] border border-[#1c3352] rounded-xl p-3">
+          <div class="text-[10px] text-slate-400">RÉCORD INFINITO</div>
+          <div id="statRecord" class="text-lg sm:text-xl font-extrabold text-purple-400 mt-0.5">0.0 hrs</div>
+        </div>
+      </div>
+
+      <!-- Featured Official Excuse -->
+      <div class="bg-[#080d14] border border-amber-500/30 rounded-xl p-3 mb-5 text-left">
+        <div class="font-mono text-[10px] text-amber-400 font-bold uppercase mb-1">
+          🎙️ COMUNICADO OFICIAL DESTACADO DE LA GUARDIA:
+        </div>
+        <p id="statExcuse" class="font-mono text-xs text-slate-200 italic">
+          "Una iguana táctica de alta tensión provocó una fluctuación inducida en el patio de 765 kV."
+        </p>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <button id="btnPlayAgain" class="flex-1 py-3 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono text-xs sm:text-sm font-extrabold tracking-wider transition active:scale-98">
+          🔄 NUEVA GUARDIA EN EL GURI
+        </button>
+        <button id="btnBackMenu" class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono text-xs font-bold transition active:scale-98">
+          MENÚ PRINCIPAL
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- COMPLETE GAME ENGINE & SYNTHESIZED AUDIO (SINGLE-FILE AUTONOMOUS)     -->
+  <!-- ===================================================================== -->
+  <script>
+    /**
+     * =========================================================================
+     * 1. WEB AUDIO API INDUSTRIAL SOUND SYNTHESIZER (NO EXTERNAL ASSETS)
+     * =========================================================================
+     */
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+
+      toggleMute() {
+        this.muted = !this.muted;
+        return this.muted;
+      }
+
+      // Heavy mechanical breaker trip (cutting power)
+      playBreakerOff() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        // Low metallic thud
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(38, now + 0.14);
+
+        gain.gain.setValueAtTime(0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.16);
+
+        // Relay snap click
+        const clickOsc = this.ctx.createOscillator();
+        const clickGain = this.ctx.createGain();
+        clickOsc.type = 'square';
+        clickOsc.frequency.setValueAtTime(920, now);
+        clickOsc.frequency.exponentialRampToValueAtTime(220, now + 0.04);
+        clickGain.gain.setValueAtTime(0.15, now);
+        clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+
+        clickOsc.connect(clickGain);
+        clickGain.connect(this.ctx.destination);
+        clickOsc.start(now);
+        clickOsc.stop(now + 0.05);
+      }
+
+      // Heavy contactor close + 60Hz hum (restoring power)
+      playBreakerOn() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(55, now);
+        osc.frequency.exponentialRampToValueAtTime(120, now + 0.09);
+        osc.frequency.exponentialRampToValueAtTime(60, now + 0.22);
+
+        gain.gain.setValueAtTime(0.26, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.25);
+      }
+
+      // Dual-tone industrial SCADA alarm for events & protests
+      playAlarm(isUrgent = false) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        const freqs = isUrgent ? [880, 620, 880, 620] : [660, 880];
+        freqs.forEach((f, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          const t0 = now + idx * 0.11;
+          osc.frequency.setValueAtTime(f, t0);
+          gain.gain.setValueAtTime(0.14, t0);
+          gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.105);
+        });
+      }
+
+      // Tactical Special Operations sound
+      playSpecial(type) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        if (type === 'brownout') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(240, now);
+          osc.frequency.exponentialRampToValueAtTime(85, now + 0.35);
+        } else if (type === 'thermal') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(90, now);
+          osc.frequency.exponentialRampToValueAtTime(340, now + 0.35);
+        } else if (type === 'press') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.setValueAtTime(659.25, now + 0.1);
+          osc.frequency.setValueAtTime(783.99, now + 0.2);
+        } else {
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(440, now);
+          osc.frequency.setValueAtTime(660, now + 0.08);
+        }
+
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.37);
+      }
+
+      // Subtle warning tick when frequency is critical
+      playWarningTick() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1150, now);
+        gain.gain.setValueAtTime(0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.05);
+      }
+
+      // Dramatic National Blackout power-down sweep
+      playBlackout() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(180, now);
+        osc.frequency.exponentialRampToValueAtTime(24, now + 1.1);
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.2);
+      }
+    }
+
+    const sound = new SoundEngine();
+
+    /**
+     * =========================================================================
+     * 2. ALL 24 VENEZUELAN STATES DATA & SVG MAP GEOMETRY
+     * =========================================================================
+     */
+    const INITIAL_STATES = [
+      {
+        id: 'ZUL', name: 'Zulia', capital: 'Maracaibo', region: 'Occidente',
+        baseDemand: 2450, temp: 41, heatRate: 1.55,
+        path: 'M135,68 L185,55 L198,85 L175,112 L215,120 L225,165 L190,210 L135,235 L92,205 L105,135 L122,95 Z',
+        lx: 120, ly: 162
+      },
+      {
+        id: 'FAL', name: 'Falcón', capital: 'Coro', region: 'Occidente',
+        baseDemand: 690, temp: 37, heatRate: 1.25,
+        path: 'M205,82 L248,72 L246,43 L274,43 L272,72 L345,95 L345,132 L295,138 L225,128 L215,120 Z',
+        lx: 278, ly: 105
+      },
+      {
+        id: 'LAR', name: 'Lara', capital: 'Barquisimeto', region: 'Centro-Occidente',
+        baseDemand: 1050, temp: 36, heatRate: 1.30,
+        path: 'M225,128 L295,138 L325,155 L312,192 L252,188 L225,165 Z',
+        lx: 274, ly: 163
+      },
+      {
+        id: 'YAR', name: 'Yaracuy', capital: 'San Felipe', region: 'Centro-Occidente',
+        baseDemand: 410, temp: 33, heatRate: 1.05,
+        path: 'M295,138 L345,132 L365,155 L342,178 L312,192 L325,155 Z',
+        lx: 336, ly: 158
+      },
+      {
+        id: 'TRU', name: 'Trujillo', capital: 'Trujillo', region: 'Los Andes',
+        baseDemand: 460, temp: 25, heatRate: 0.95,
+        path: 'M190,210 L225,165 L252,188 L235,228 L212,235 Z',
+        lx: 222, ly: 204
+      },
+      {
+        id: 'MER', name: 'Mérida', capital: 'Mérida', region: 'Los Andes',
+        baseDemand: 620, temp: 21, heatRate: 0.95,
+        path: 'M135,235 L190,210 L212,235 L188,275 L152,272 Z',
+        lx: 174, ly: 247
+      },
+      {
+        id: 'TAC', name: 'Táchira', capital: 'San Cristóbal', region: 'Los Andes',
+        baseDemand: 760, temp: 26, heatRate: 1.15,
+        path: 'M95,235 L135,235 L152,272 L135,312 L88,298 L82,262 Z',
+        lx: 117, ly: 276
+      },
+      {
+        id: 'BAR', name: 'Barinas', capital: 'Barinas', region: 'Los Llanos',
+        baseDemand: 580, temp: 35, heatRate: 1.15,
+        path: 'M152,272 L188,275 L212,235 L235,228 L275,255 L318,288 L255,315 L175,305 Z',
+        lx: 235, ly: 282
+      },
+      {
+        id: 'POR', name: 'Portuguesa', capital: 'Guanare', region: 'Los Llanos',
+        baseDemand: 560, temp: 35, heatRate: 1.10,
+        path: 'M252,188 L312,192 L328,238 L275,255 L235,228 Z',
+        lx: 283, ly: 221
+      },
+      {
+        id: 'COJ', name: 'Cojedes', capital: 'San Carlos', region: 'Los Llanos',
+        baseDemand: 310, temp: 35, heatRate: 1.00,
+        path: 'M312,192 L342,178 L385,182 L392,245 L328,238 Z',
+        lx: 355, ly: 213
+      },
+      {
+        id: 'CAR', name: 'Carabobo', capital: 'Valencia', region: 'Central',
+        baseDemand: 1450, temp: 33, heatRate: 1.30,
+        path: 'M345,132 L402,135 L405,178 L385,182 L342,178 L365,155 Z',
+        lx: 380, ly: 158
+      },
+      {
+        id: 'ARA', name: 'Aragua', capital: 'Maracay', region: 'Central',
+        baseDemand: 1150, temp: 32, heatRate: 1.20,
+        path: 'M402,135 L448,136 L455,168 L445,202 L405,198 L405,178 Z',
+        lx: 427, ly: 170
+      },
+      {
+        id: 'LAG', name: 'La Guaira', capital: 'La Guaira', region: 'Capital',
+        baseDemand: 420, temp: 34, heatRate: 1.20,
+        path: 'M442,121 L514,125 L514,137 L442,136 Z',
+        lx: 478, ly: 131
+      },
+      {
+        id: 'CCS', name: 'Distrito Capital', capital: 'Caracas', region: 'Capital',
+        baseDemand: 1850, temp: 28, heatRate: 1.65,
+        path: 'M448,136 L478,137 L478,159 L452,159 Z',
+        lx: 463, ly: 150
+      },
+      {
+        id: 'MIR', name: 'Miranda', capital: 'Los Teques', region: 'Capital',
+        baseDemand: 1650, temp: 29, heatRate: 1.40,
+        path: 'M478,137 L542,142 L548,192 L468,195 L455,168 L478,159 Z',
+        lx: 510, ly: 168
+      },
+      {
+        id: 'GUA', name: 'Guárico', capital: 'San Juan de los Morros', region: 'Los Llanos',
+        baseDemand: 540, temp: 36, heatRate: 1.10,
+        path: 'M385,182 L405,178 L405,198 L445,202 L468,195 L548,192 L545,308 L412,315 L392,245 Z',
+        lx: 472, ly: 256
+      },
+      {
+        id: 'APU', name: 'Apure', capital: 'San Fernando', region: 'Los Llanos',
+        baseDemand: 360, temp: 37, heatRate: 1.05,
+        path: 'M135,312 L175,305 L255,315 L318,288 L412,315 L405,382 L275,378 L145,358 Z',
+        lx: 278, ly: 345
+      },
+      {
+        id: 'ANZ', name: 'Anzoátegui', capital: 'Barcelona', region: 'Nororiente',
+        baseDemand: 980, temp: 37, heatRate: 1.30,
+        path: 'M542,142 L615,155 L638,205 L632,298 L545,308 L548,192 Z',
+        lx: 590, ly: 232
+      },
+      {
+        id: 'SUC', name: 'Sucre', capital: 'Cumaná', region: 'Nororiente',
+        baseDemand: 570, temp: 36, heatRate: 1.20,
+        path: 'M615,136 L735,134 L732,156 L685,162 L638,175 L615,155 Z',
+        lx: 668, ly: 151
+      },
+      {
+        id: 'NVE', name: 'Nueva Esparta', capital: 'La Asunción', region: 'Insular',
+        baseDemand: 480, temp: 35, heatRate: 1.25,
+        path: 'M618,90 L672,86 L676,115 L615,118 Z',
+        lx: 645, ly: 105
+      },
+      {
+        id: 'MON', name: 'Monagas', capital: 'Maturín', region: 'Nororiente',
+        baseDemand: 680, temp: 38, heatRate: 1.30,
+        path: 'M638,175 L685,162 L718,198 L705,282 L632,298 L638,205 Z',
+        lx: 674, ly: 234
+      },
+      {
+        id: 'DEL', name: 'Delta Amacuro', capital: 'Tucupita', region: 'Guayana',
+        baseDemand: 180, temp: 34, heatRate: 0.90,
+        path: 'M718,198 L795,215 L812,285 L745,302 L705,282 Z',
+        lx: 758, ly: 254
+      },
+      {
+        id: 'BOL', name: 'Bolívar', capital: 'Ciudad Bolívar', region: 'Guayana',
+        baseDemand: 1350, temp: 38, heatRate: 1.35,
+        path: 'M412,315 L545,308 L632,298 L705,282 L745,302 L772,395 L728,488 L635,478 L575,498 L518,455 L488,378 L405,382 Z',
+        lx: 595, ly: 412
+      },
+      {
+        id: 'AMA', name: 'Amazonas', capital: 'Puerto Ayacucho', region: 'Guayana',
+        baseDemand: 160, temp: 35, heatRate: 0.90,
+        path: 'M405,382 L488,378 L518,455 L532,545 L468,595 L415,565 L395,475 L378,415 Z',
+        lx: 454, ly: 486
+      }
+    ];
+
+    // High-Voltage Transmission Corridors originating from Guri HQ (625, 340)
+    const TRANSMISSION_CORRIDORS = [
+      { id: 'tx-oriente', path: 'M625,340 L630,235 L668,151', states: ['ANZ', 'MON', 'SUC', 'NVE', 'DEL'] },
+      { id: 'tx-centro', path: 'M625,340 L525,245 L475,165 L380,158', states: ['GUA', 'MIR', 'CCS', 'LAG', 'ARA', 'CAR'] },
+      { id: 'tx-llanos', path: 'M525,245 L355,213 L283,221 L235,282', states: ['COJ', 'POR', 'BAR', 'APU'] },
+      { id: 'tx-occidente', path: 'M380,158 L274,163 L278,105 L165,145', states: ['YAR', 'LAR', 'FAL', 'ZUL'] },
+      { id: 'tx-andes', path: 'M235,282 L174,247 L117,276', states: ['TRU', 'MER', 'TAC'] },
+      { id: 'tx-sur', path: 'M625,340 L540,415 L454,486', states: ['BOL', 'AMA'] }
+    ];
+
+    // Satirical Official Excuses Pool
+    const OFFICIAL_EXCUSES = [
+      "Una iguana táctica mordió el barraje principal de 765 kV en el patio de interruptores.",
+      "Ataque electromagnético de alta frecuencia dirigido contra los autotransformadores del Caroní.",
+      "Sobreconsumo sincronizado de aires acondicionados en horas pico disparó las protecciones.",
+      "Incursión de un rabipelado entrenado provocó un arco eléctrico en la subestación troncal.",
+      "Fluctuación ionosférica solar alteró temporalmente los 60.00 Hz del sistema interconectado.",
+      "Maniobras de mantenimiento preventivo y lavado de aisladores por calima atmosférica.",
+      "Vegetación espontánea de crecimiento acelerado hizo contacto con la línea de transmisión."
+    ];
+
+    // Random Dynamic Contingencies
+    const RANDOM_EVENTS = [
+      {
+        id: 'iguana',
+        icon: '🦎',
+        tag: 'CONTINGENCIA FAUNA',
+        title: '¡Iguana en la Subestación!',
+        desc: 'Cortocircuito en patio de 765 kV: -2,500 MW de generación temporalmente.',
+        duration: 18,
+        type: 'danger'
+      },
+      {
+        id: 'heatwave',
+        icon: '🔥',
+        tag: 'ALERTA CLIMÁTICA',
+        title: 'Ola de Calor en Occidente',
+        desc: 'Zulia, Falcón y Lara duplican su demanda en MW y la velocidad de malestar.',
+        duration: 20,
+        type: 'danger'
+      },
+      {
+        id: 'caracas_vip',
+        icon: '🏛️',
+        tag: 'ORDEN SUPERIOR',
+        title: 'Evento Oficial en Caracas',
+        desc: 'Distrito Capital y Miranda quedan blindados con luz obligatoria por 20s.',
+        duration: 20,
+        type: 'warning'
+      },
+      {
+        id: 'rain_caroni',
+        icon: '🌧️',
+        tag: 'HIDROLOGÍA FAVORABLE',
+        title: 'Lluvias en el Caroní',
+        desc: 'Aumenta el caudal del embalse del Guri: +2,200 MW adicionales por 22s.',
+        duration: 22,
+        type: 'good'
+      },
+      {
+        id: 'line_765',
+        icon: '⚡',
+        tag: 'SOBRECARGA TRONCAL',
+        title: 'Falla en Línea 765 kV',
+        desc: 'Pérdida de enlace troncal: +2,400 MW de carga reactiva sobre la red.',
+        duration: 15,
+        type: 'danger'
+      }
+    ];
+
+    /**
+     * =========================================================================
+     * 3. GAME STATE & CORE CONTROLLER
+     * =========================================================================
+     */
+    const game = {
+      running: false,
+      paused: false,
+      mode: 'campaign', // 'campaign' | 'endless'
+      day: 1,
+      maxDays: 5,
+      simHour: 6.0, // 0.0 to 24.0
+      totalHoursSurvived: 0,
+      mwhRationed: 0,
+      cutsExecuted: 0,
+      featuredExcuse: OFFICIAL_EXCUSES[0],
+      highScoreHours: 0,
+
+      // Grid Telemetry
+      baseGeneration: 14800,
+      cotaGuri: 268.4,
+      frequency: 60.00,
+      instability: 0, // 0 to 100
+      selectedStateId: 'ZUL',
+      sortBy: 'unrest',
+
+      // States array
+      states: [],
+
+      // Active Special Effects
+      effects: {
+        brownoutTimer: 0, // 85V (-25% demand)
+        thermalTimer: 0,  // +3,200 MW
+      },
+
+      // Special Ops Cooldowns
+      cooldowns: {
+        brownout: 0,
+        thermal: 0,
+        press: 0,
+        crew: 0
+      },
+
+      // Active Random Event
+      activeEvent: null,
+      nextEventIn: 14,
+
+      // Internal timers
+      lastTimestamp: 0,
+      warningTickAccum: 0,
+      tickerUpdateAccum: 0
+    };
+
+    // Load High Score safely from localStorage
+    function loadHighScore() {
+      try {
+        const saved = localStorage.getItem('corpoelec_sen_highscore');
+        if (saved) {
+          game.highScoreHours = parseFloat(saved) || 0;
+        }
+      } catch (e) {
+        game.highScoreHours = 0;
+      }
+      document.getElementById('highScoreBadge').textContent = `RÉCORD INFINITO: ${game.highScoreHours.toFixed(1)} HRS`;
+    }
+
+    function saveHighScore(hours) {
+      if (hours > game.highScoreHours) {
+        game.highScoreHours = hours;
+        try {
+          localStorage.setItem('corpoelec_sen_highscore', hours.toFixed(1));
+        } catch (e) {}
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 4. INITIALIZE SVG MAP & UI ELEMENTS
+     * =========================================================================
+     */
+    function buildSvgMap() {
+      const statesLayer = document.getElementById('mapStatesLayer');
+      const labelsLayer = document.getElementById('mapLabelsLayer');
+      const txLayer = document.getElementById('mapTransmissionLayer');
+
+      statesLayer.innerHTML = '';
+      labelsLayer.innerHTML = '';
+      txLayer.innerHTML = '';
+
+      // Create Transmission Corridor Paths
+      TRANSMISSION_CORRIDORS.forEach(corridor => {
+        const pathEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        pathEl.setAttribute('id', corridor.id);
+        pathEl.setAttribute('d', corridor.path);
+        pathEl.setAttribute('fill', 'none');
+        pathEl.setAttribute('class', 'tx-line-active');
+        txLayer.appendChild(pathEl);
+      });
+
+      // Create 24 State Polygons & Labels
+      INITIAL_STATES.forEach(st => {
+        // Polygon
+        const poly = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        poly.setAttribute('id', `map-poly-${st.id}`);
+        poly.setAttribute('d', st.path);
+        poly.setAttribute('fill', '#0d3b4c');
+        poly.setAttribute('stroke', '#00f0ff');
+        poly.setAttribute('stroke-width', '1.3');
+        poly.setAttribute('class', 'state-shape');
+
+        // Click & Hover Listeners (works for mouse & touch)
+        poly.addEventListener('mouseenter', () => {
+          if (game.running && !game.paused) {
+            selectState(st.id);
+          }
+        });
+        poly.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!game.running || game.paused) return;
+          selectState(st.id);
+          toggleStatePower(st.id);
+        });
+
+        statesLayer.appendChild(poly);
+
+        // Label Group (Code + Status Icon / Unrest %)
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('id', `map-label-${st.id}`);
+        g.setAttribute('transform', `translate(${st.lx}, ${st.ly})`);
+
+        const codeText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        codeText.setAttribute('id', `map-code-${st.id}`);
+        codeText.setAttribute('x', '0');
+        codeText.setAttribute('y', '0');
+        codeText.setAttribute('text-anchor', 'middle');
+        codeText.setAttribute('font-family', 'JetBrains Mono, monospace');
+        codeText.setAttribute('font-size', st.id === 'CCS' || st.id === 'LAG' ? '7.5' : '9.5');
+        codeText.setAttribute('font-weight', '800');
+        codeText.setAttribute('fill', '#e0f2fe');
+        codeText.textContent = st.id;
+
+        const subText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        subText.setAttribute('id', `map-sub-${st.id}`);
+        subText.setAttribute('x', '0');
+        subText.setAttribute('y', '10');
+        subText.setAttribute('text-anchor', 'middle');
+        subText.setAttribute('font-family', 'JetBrains Mono, monospace');
+        subText.setAttribute('font-size', '7.5');
+        subText.setAttribute('font-weight', '700');
+        subText.setAttribute('fill', '#38bdf8');
+        subText.textContent = '';
+
+        g.appendChild(codeText);
+        g.appendChild(subText);
+        labelsLayer.appendChild(g);
+      });
+    }
+
+    /**
+     * =========================================================================
+     * 5. START / RESET / DAY TRANSITION LOGIC
+     * =========================================================================
+     */
+    function startGame(selectedMode) {
+      sound.init();
+      sound.playBreakerOn();
+
+      game.mode = selectedMode;
+      game.running = true;
+      game.paused = false;
+      game.day = 1;
+      game.simHour = 6.0;
+      game.totalHoursSurvived = 0;
+      game.mwhRationed = 0;
+      game.cutsExecuted = 0;
+      game.featuredExcuse = OFFICIAL_EXCUSES[0];
+
+      game.baseGeneration = 14800;
+      game.cotaGuri = 268.4;
+      game.frequency = 60.00;
+      game.instability = 0;
+      game.selectedStateId = 'ZUL';
+
+      game.effects.brownoutTimer = 0;
+      game.effects.thermalTimer = 0;
+      game.cooldowns = { brownout: 0, thermal: 0, press: 0, crew: 0 };
+      game.activeEvent = null;
+      game.nextEventIn = 13;
+
+      // Deep clone initial 24 states
+      game.states = INITIAL_STATES.map(s => ({
+        ...s,
+        active: true,
+        unrest: 0,
+        lockedTimer: 0,
+        lockReason: '',
+        currentDemand: s.baseDemand
+      }));
+
+      // Hide modals
+      document.getElementById('startModal').classList.add('hidden');
+      document.getElementById('endModal').classList.add('hidden');
+      document.getElementById('dayTransitionModal').classList.add('hidden');
+      document.getElementById('pauseModal').classList.add('hidden');
+      document.getElementById('eventBanner').classList.add('hidden');
+
+      document.getElementById('modeBadge').textContent = selectedMode === 'campaign' ? 'CAMPAÑA' : 'INFINITO';
+      updateNewsTicker();
+      renderAll();
+
+      game.lastTimestamp = performance.now();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function advanceToNextDay() {
+      sound.playBreakerOn();
+      game.day += 1;
+      game.simHour = 6.0;
+      // Progressive difficulty: Guri water level drops slightly each day
+      game.cotaGuri = Math.max(242.0, +(game.cotaGuri - 1.5).toFixed(1));
+      game.baseGeneration = Math.max(10800, 14800 - (game.day - 1) * 720);
+      game.paused = false;
+      document.getElementById('dayTransitionModal').classList.add('hidden');
+      game.lastTimestamp = performance.now();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function triggerGameOver(isVictory, badgeText, titleText, reasonText) {
+      game.running = false;
+      if (isVictory) {
+        sound.playSpecial('press');
+      } else {
+        sound.playBlackout();
+        document.body.classList.add('shake-effect');
+        setTimeout(() => document.body.classList.remove('shake-effect'), 450);
+      }
+
+      if (game.mode === 'endless') {
+        saveHighScore(game.totalHoursSurvived);
+      }
+
+      const card = document.getElementById('endModalCard');
+      const badge = document.getElementById('endBadge');
+      if (isVictory) {
+        card.className = 'scada-card scada-card-cyan rounded-2xl max-w-lg w-full p-5 sm:p-7 my-auto text-center';
+        badge.className = 'inline-block px-3 py-1 rounded-md bg-emerald-500/20 border border-emerald-400/50 font-mono text-xs font-extrabold text-emerald-300 mb-2';
+      } else {
+        card.className = 'scada-card scada-card-red rounded-2xl max-w-lg w-full p-5 sm:p-7 my-auto text-center';
+        badge.className = 'inline-block px-3 py-1 rounded-md bg-rose-500/20 border border-rose-500/50 font-mono text-xs font-extrabold text-rose-300 mb-2';
+      }
+
+      badge.textContent = badgeText;
+      document.getElementById('endTitle').textContent = titleText;
+      document.getElementById('endReason').textContent = reasonText;
+
+      document.getElementById('statHours').textContent = `${game.totalHoursSurvived.toFixed(1)} hrs`;
+      document.getElementById('statMwh').textContent = `${Math.round(game.mwhRationed).toLocaleString('es-VE')} MWh`;
+      document.getElementById('statCuts').textContent = `${game.cutsExecuted} maniobras`;
+      document.getElementById('statRecord').textContent = `${game.highScoreHours.toFixed(1)} hrs`;
+      document.getElementById('statExcuse').textContent = `"${game.featuredExcuse}"`;
+
+      document.getElementById('endModal').classList.remove('hidden');
+    }
+
+    /**
+     * =========================================================================
+     * 6. PLAYER ACTIONS: STATE POWER TOGGLE & SPECIAL OPERATIONS
+     * =========================================================================
+     */
+    function selectState(stateId) {
+      game.selectedStateId = stateId;
+      updateInspector();
+      updateMapVisuals();
+    }
+
+    function toggleStatePower(stateId) {
+      const st = game.states.find(s => s.id === stateId);
+      if (!st) return;
+
+      // Check if state is locked (due to Caracas VIP event or forced protest reconnection)
+      if (st.lockedTimer > 0) {
+        sound.playWarningTick();
+        flashInspectorWarning(st.lockReason || 'Circuito bloqueado temporalmente');
+        return;
+      }
+
+      st.active = !st.active;
+      if (st.active) {
+        sound.playBreakerOn();
+      } else {
+        sound.playBreakerOff();
+        game.cutsExecuted += 1;
+      }
+
+      updateInspector();
+      renderStateList();
+      updateMapVisuals();
+    }
+
+    function flashInspectorWarning(msg) {
+      const note = document.getElementById('inspNote');
+      note.textContent = `⚠️ ${msg}`;
+      note.classList.remove('text-slate-400');
+      note.classList.add('text-amber-400', 'font-bold');
+      setTimeout(() => {
+        note.classList.remove('text-amber-400', 'font-bold');
+        note.classList.add('text-slate-400');
+      }, 1800);
+    }
+
+    // Special Op 1: Bajón Controlado (85V)
+    function triggerBrownout() {
+      if (!game.running || game.paused || game.cooldowns.brownout > 0) return;
+      sound.playSpecial('brownout');
+      game.effects.brownoutTimer = 12;
+      game.cooldowns.brownout = 28;
+      document.getElementById('mainWorkspace').classList.add('brownout-active');
+      showCustomBanner('⚡', 'MANIOBRA DE TENSIÓN', 'Bajón Controlado (85V) Activo', 'Consumo reducido en 25% por 12s. Leve malestar en electrodomésticos.', 12, 'warning');
+    }
+
+    // Special Op 2: Prender Termoeléctricas
+    function triggerThermalPlants() {
+      if (!game.running || game.paused || game.cooldowns.thermal > 0) return;
+      sound.playSpecial('thermal');
+      game.effects.thermalTimer = 15;
+      game.cooldowns.thermal = 35;
+      showCustomBanner('🔋', 'RESPALDO TÉRMICO', 'Planta Centro y Tacoa en Línea', '+3,200 MW inyectados al Sistema Eléctrico Nacional durante 15s.', 15, 'good');
+    }
+
+    // Special Op 3: Rueda de Prensa (Excusa Oficial)
+    function triggerPressConference() {
+      if (!game.running || game.paused || game.cooldowns.press > 0) return;
+      sound.playSpecial('press');
+      game.cooldowns.press = 30;
+      game.instability = Math.max(0, game.instability - 18);
+
+      const excuse = OFFICIAL_EXCUSES[Math.floor(Math.random() * OFFICIAL_EXCUSES.length)];
+      game.featuredExcuse = excuse;
+
+      showCustomBanner('🎙️', 'CADENA INFORMATIVA SEN', 'Comunicado Oficial Emitido (-18% Inestabilidad)', `"${excuse}"`, 8, 'good');
+      updateNewsTicker(excuse);
+    }
+
+    // Special Op 4: Cuadrilla Express
+    function triggerRepairCrew() {
+      if (!game.running || game.paused || game.cooldowns.crew > 0) return;
+      sound.playSpecial('crew');
+      game.cooldowns.crew = 22;
+
+      // Target state with highest unrest (or selected state if > 20%)
+      let target = [...game.states].sort((a, b) => b.unrest - a.unrest)[0];
+      if (!target || target.unrest < 5) {
+        target = game.states.find(s => s.id === game.selectedStateId) || target;
+      }
+
+      target.unrest = Math.max(0, target.unrest - 45);
+      selectState(target.id);
+      showCustomBanner('🛠️', 'CUADRILLA TÁCTICA', `Despliegue Express en ${target.name}`, `Malestar reducido en -45% en ${target.capital} y subestaciones estabilizadas.`, 6, 'good');
+    }
+
+    function showCustomBanner(icon, tag, title, desc, seconds, tone) {
+      if (game.activeEvent) return; // Don't overwrite major random event banner
+      const banner = document.getElementById('eventBanner');
+      banner.classList.remove('hidden', 'scada-card-amber', 'scada-card-red', 'scada-card-cyan');
+      if (tone === 'good') banner.classList.add('scada-card-cyan');
+      else banner.classList.add('scada-card-amber');
+
+      document.getElementById('eventIcon').textContent = icon;
+      document.getElementById('eventTag').textContent = tag;
+      document.getElementById('eventTitle').textContent = title;
+      document.getElementById('eventDesc').textContent = desc;
+      document.getElementById('eventTimer').textContent = `${Math.ceil(seconds)}s`;
+
+      clearTimeout(game._customBannerTimeout);
+      game._customBannerTimeout = setTimeout(() => {
+        if (!game.activeEvent) banner.classList.add('hidden');
+      }, Math.min(seconds, 6) * 1000);
+    }
+
+    /**
+     * =========================================================================
+     * 7. RANDOM DYNAMIC EVENTS ENGINE
+     * =========================================================================
+     */
+    function spawnRandomEvent() {
+      const evt = RANDOM_EVENTS[Math.floor(Math.random() * RANDOM_EVENTS.length)];
+      game.activeEvent = {
+        ...evt,
+        remaining: evt.duration
+      };
+
+      if (evt.type === 'good') {
+        sound.playSpecial('thermal');
+      } else {
+        sound.playAlarm(evt.type === 'danger');
+      }
+
+      // Apply immediate lock effects if Caracas VIP event
+      if (evt.id === 'caracas_vip') {
+        ['CCS', 'MIR'].forEach(id => {
+          const st = game.states.find(s => s.id === id);
+          if (st) {
+            st.active = true;
+            st.lockedTimer = evt.duration;
+            st.lockReason = 'Evento Oficial en Caracas (Blindado)';
+          }
+        });
+      }
+
+      updateNewsTicker(`🚨 ALERTA SEN: ${evt.title} — ${evt.desc}`);
+    }
+
+    /**
+     * =========================================================================
+     * 8. REAL-TIME SIMULATION LOOP (PHYSICS, DEMAND, FREQUENCY & UNREST)
+     * =========================================================================
+     */
+    function getTimeOfDayMultiplier(hour) {
+      // Peak demand at afternoon (13:00-15:00) and night (19:00-22:00)
+      if ((hour >= 12.5 && hour <= 15.5) || (hour >= 19.0 && hour <= 22.5)) {
+        return 1.12;
+      }
+      // Early morning valley (02:00-05:30)
+      if (hour >= 2.0 && hour <= 5.5) {
+        return 0.86;
+      }
+      return 1.0;
+    }
+
+    function gameLoop(timestamp) {
+      if (!game.running) return;
+      if (game.paused) {
+        game.lastTimestamp = timestamp;
+        requestAnimationFrame(gameLoop);
+        return;
+      }
+
+      const dt = Math.min(0.1, (timestamp - game.lastTimestamp) / 1000);
+      game.lastTimestamp = timestamp;
+
+      // 1. Advance Simulated Shift Clock (0.4 sim hours per real second -> 60s = 24h day)
+      const simDelta = dt * 0.4;
+      game.simHour += simDelta;
+      game.totalHoursSurvived += simDelta;
+
+      if (game.simHour >= 24.0) {
+        game.simHour -= 24.0;
+        if (game.mode === 'campaign') {
+          if (game.day >= game.maxDays) {
+            triggerGameOver(
+              true,
+              'MISIÓN CUMPLIDA • 5 DÍAS SUPERADOS',
+              '¡GUARDIA EXITOSA EN EL SEN!',
+              'Lograste mantener el Sistema Eléctrico Nacional operativo durante los 5 días críticos sin colapsar la red.'
+            );
+            return;
+          } else {
+            // Pause for Daily Checkpoint Summary
+            game.paused = true;
+            const nextCota = Math.max(242.0, +(game.cotaGuri - 1.5).toFixed(1));
+            const nextGen = Math.max(10800, 14800 - game.day * 720);
+            document.getElementById('dayModalTitle').textContent = `DÍA ${game.day} SUPERADO`;
+            document.getElementById('dayModalCota').textContent = `${nextCota} m.s.n.m.`;
+            document.getElementById('dayModalGen').textContent = `${nextGen.toLocaleString('es-VE')} MW`;
+            document.getElementById('dayModalInstab').textContent = `${Math.round(game.instability)}%`;
+            document.getElementById('dayTransitionModal').classList.remove('hidden');
+            sound.playSpecial('press');
+            return;
+          }
+        } else {
+          // Endless Mode: escalate day & difficulty smoothly
+          game.day += 1;
+          game.cotaGuri = Math.max(238.0, +(game.cotaGuri - 0.9).toFixed(1));
+          game.baseGeneration = Math.max(10200, game.baseGeneration - 450);
+          game.instability = Math.max(0, game.instability - 10);
+          updateNewsTicker(`📅 NUEVA JORNADA (DÍA ${game.day}): Cota del Guri desciende a ${game.cotaGuri}m.`);
+        }
+      }
+
+      // 2. Update Cooldowns & Active Effects
+      Object.keys(game.cooldowns).forEach(k => {
+        if (game.cooldowns[k] > 0) game.cooldowns[k] = Math.max(0, game.cooldowns[k] - dt);
+      });
+
+      if (game.effects.brownoutTimer > 0) {
+        game.effects.brownoutTimer = Math.max(0, game.effects.brownoutTimer - dt);
+        if (game.effects.brownoutTimer === 0) {
+          document.getElementById('mainWorkspace').classList.remove('brownout-active');
+        }
+      }
+
+      if (game.effects.thermalTimer > 0) {
+        game.effects.thermalTimer = Math.max(0, game.effects.thermalTimer - dt);
+      }
+
+      // 3. Random Events Scheduler
+      if (game.activeEvent) {
+        game.activeEvent.remaining -= dt;
+        if (game.activeEvent.remaining <= 0) {
+          game.activeEvent = null;
+          document.getElementById('eventBanner').classList.add('hidden');
+        }
+      } else {
+        game.nextEventIn -= dt;
+        if (game.nextEventIn <= 0) {
+          spawnRandomEvent();
+          // Events happen every 15-21 seconds
+          game.nextEventIn = Math.max(14, 21 - game.day * 0.8 + (Math.random() * 4 - 2));
+        }
+      }
+
+      // 4. Calculate Available Generation (MW)
+      let availableGen = game.baseGeneration;
+      if (game.effects.thermalTimer > 0) availableGen += 3200;
+      if (game.activeEvent) {
+        if (game.activeEvent.id === 'iguana') availableGen -= 2500;
+        if (game.activeEvent.id === 'rain_caroni') availableGen += 2200;
+      }
+      availableGen = Math.max(4000, availableGen);
+
+      // 5. Calculate State Demands, Unrest & Protests
+      const todMult = getTimeOfDayMultiplier(game.simHour);
+      const brownoutMult = game.effects.brownoutTimer > 0 ? 0.75 : 1.0;
+      const heatwaveActive = game.activeEvent && game.activeEvent.id === 'heatwave';
+      const heatwaveStates = ['ZUL', 'FAL', 'LAR'];
+
+      let totalDemand = 0;
+      if (game.activeEvent && game.activeEvent.id === 'line_765') {
+        totalDemand += 2400; // Sudden transmission overload spike
+      }
+
+      let darkStatesCount = 0;
+      let totalUnrestSum = 0;
+
+      game.states.forEach(st => {
+        if (st.lockedTimer > 0) {
+          st.lockedTimer = Math.max(0, st.lockedTimer - dt);
+          if (st.lockedTimer === 0) st.lockReason = '';
+        }
+
+        const isHeatwaveTarget = heatwaveActive && heatwaveStates.includes(st.id);
+        const eventDemandMult = isHeatwaveTarget ? 2.0 : 1.0;
+        const eventUnrestMult = isHeatwaveTarget ? 2.0 : 1.0;
+
+        st.currentDemand = Math.round(st.baseDemand * todMult * brownoutMult * eventDemandMult);
+
+        if (st.active) {
+          totalDemand += st.currentDemand;
+          // Powered states cool down unrest
+          st.unrest = Math.max(0, st.unrest - 4.4 * dt);
+          // Mild voltage-drop irritation if 85V brownout is active
+          if (game.effects.brownoutTimer > 0) {
+            st.unrest = Math.min(99, st.unrest + 1.1 * dt);
+          }
+        } else {
+          darkStatesCount += 1;
+          game.mwhRationed += (st.currentDemand * simDelta);
+
+          // Unpowered state builds unrest based on temperature & sensitivity
+          const baseRise = 3.1 * st.heatRate * eventUnrestMult * (1 + (game.day - 1) * 0.06);
+          st.unrest += baseRise * dt;
+
+          // Check for Protest / Cacerolazo at 100%!
+          if (st.unrest >= 100) {
+            st.unrest = 68;
+            st.active = true;
+            st.lockedTimer = 14;
+            st.lockReason = 'Reconexión forzada por cacerolazo';
+
+            game.instability = Math.min(100, game.instability + 15);
+            sound.playAlarm(true);
+            document.body.classList.add('shake-effect');
+            setTimeout(() => document.body.classList.remove('shake-effect'), 350);
+
+            updateNewsTicker(`🔥 ¡PROTESTA EN ${st.name.toUpperCase()}! Cacerolazo obliga a restituir el servicio en ${st.capital}.`);
+          }
+        }
+
+        totalUnrestSum += st.unrest;
+      });
+
+      // 6. System Frequency (60.00 Hz) Dynamics
+      const mwBalance = availableGen - totalDemand;
+      if (mwBalance >= 0) {
+        // Recover smoothly toward 60.00 Hz
+        const diff = 60.00 - game.frequency;
+        game.frequency += diff * Math.min(1, dt * 2.8);
+      } else {
+        // Overload! Frequency drops proportionally to MW deficit
+        const deficitRatio = Math.abs(mwBalance) / 3500;
+        const dropRate = 0.28 + deficitRatio * 0.65;
+        game.frequency -= dropRate * dt;
+      }
+
+      // Check National Blackout (< 58.50 Hz)
+      if (game.frequency < 58.50) {
+        game.frequency = 0.00;
+        renderAll(availableGen, totalDemand, darkStatesCount);
+        triggerGameOver(
+          false,
+          'COLAPSO DE FRECUENCIA • < 58.50 Hz',
+          '¡APAGÓN NACIONAL!',
+          `La demanda (${totalDemand.toLocaleString('es-VE')} MW) superó la capacidad del Guri (${availableGen.toLocaleString('es-VE')} MW), disparando las turbinas del Caroní.`
+        );
+        return;
+      }
+
+      // 7. National Instability Dynamics
+      const avgUnrest = totalUnrestSum / game.states.length;
+      if (darkStatesCount >= 8) {
+        game.instability += (darkStatesCount - 7) * 0.35 * dt;
+      } else if (avgUnrest < 25 && game.instability > 0) {
+        game.instability = Math.max(0, game.instability - 0.55 * dt);
+      }
+
+      if (game.instability >= 100) {
+        game.instability = 100;
+        renderAll(availableGen, totalDemand, darkStatesCount);
+        triggerGameOver(
+          false,
+          'INESTABILIDAD NACIONAL AL 100%',
+          '¡DESTITUIDO DEL CARGO!',
+          'Las protestas simultáneas por cortes prolongados en todo el país obligaron a tu destitución inmediata del Centro de Despacho.'
+        );
+        return;
+      }
+
+      // Warning audio tick when critical
+      if (game.frequency < 59.15 || game.instability >= 82) {
+        game.warningTickAccum += dt;
+        if (game.warningTickAccum >= 0.85) {
+          game.warningTickAccum = 0;
+          sound.playWarningTick();
+        }
+      }
+
+      // Periodic dynamic news ticker refresh
+      game.tickerUpdateAccum += dt;
+      if (game.tickerUpdateAccum >= 16) {
+        game.tickerUpdateAccum = 0;
+        updateNewsTicker();
+      }
+
+      // Render UI & Oscilloscope
+      renderAll(availableGen, totalDemand, darkStatesCount);
+      drawOscilloscope(mwBalance < 0);
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    /**
+     * =========================================================================
+     * 9. REAL-TIME 60.00 Hz OSCILLOSCOPE (HTML5 CANVAS)
+     * =========================================================================
+     */
+    let oscPhase = 0;
+    function drawOscilloscope(isOverloaded) {
+      const canvas = document.getElementById('oscilloscopeCanvas');
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (canvas.width !== Math.floor(rect.width) || canvas.height !== Math.floor(rect.height)) {
+        canvas.width = Math.max(80, Math.floor(rect.width));
+        canvas.height = Math.max(36, Math.floor(rect.height));
+      }
+
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+
+      // Phosphor fade background
+      ctx.fillStyle = 'rgba(5, 9, 16, 0.38)';
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle center reference line
+      ctx.strokeStyle = 'rgba(28, 51, 82, 0.7)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+
+      // Determine wave color & jitter from frequency
+      let waveColor = '#00f0ff';
+      if (game.frequency < 59.0) waveColor = '#ff2a5f';
+      else if (game.frequency < 59.65 || isOverloaded) waveColor = '#ffb703';
+
+      ctx.strokeStyle = waveColor;
+      ctx.lineWidth = 2;
+      ctx.shadowBlur = 6;
+      ctx.shadowColor = waveColor;
+
+      ctx.beginPath();
+      const freqRatio = game.frequency / 60.0;
+      const cycles = 3.2 * freqRatio;
+      const amp = (h * 0.34);
+
+      for (let x = 0; x <= w; x++) {
+        const t = (x / w) * Math.PI * 2 * cycles + oscPhase;
+        const harmonic = isOverloaded ? Math.sin(t * 3.1) * 2.5 : 0;
+        const y = h / 2 + Math.sin(t) * amp + harmonic;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      oscPhase += 0.24 * freqRatio;
+    }
+
+    /**
+     * =========================================================================
+     * 10. UI & SVG MAP RENDERING
+     * =========================================================================
+     */
+    function formatSimClock(hourFloat) {
+      const h = Math.floor(hourFloat) % 24;
+      const m = Math.floor((hourFloat - Math.floor(hourFloat)) * 60);
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+
+    function renderAll(availableGen = 14800, totalDemand = 13600, darkCount = 0) {
+      // Top Clock & Day
+      document.getElementById('dayLabel').textContent = game.mode === 'campaign'
+        ? `DÍA ${game.day}/${game.maxDays}`
+        : `DÍA ${game.day}`;
+      document.getElementById('simClock').innerHTML = `${formatSimClock(game.simHour)} <span class="text-[10px] text-slate-400 font-normal">VET</span>`;
+
+      // Power Balance Card
+      const delta = availableGen - totalDemand;
+      const deltaBadge = document.getElementById('mwDeltaBadge');
+      const powerCard = document.getElementById('powerCard');
+      const loadBar = document.getElementById('loadBar');
+
+      document.getElementById('demandDisplay').textContent = totalDemand.toLocaleString('es-VE');
+      document.getElementById('genDisplay').textContent = `${availableGen.toLocaleString('es-VE')} MW`;
+
+      const pctLoad = Math.min(100, Math.round((totalDemand / availableGen) * 100));
+      loadBar.style.width = `${pctLoad}%`;
+
+      if (delta >= 0) {
+        deltaBadge.textContent = `+${delta.toLocaleString('es-VE')} MW`;
+        deltaBadge.className = 'font-bold text-emerald-400';
+        loadBar.className = 'h-full bg-cyan-400 transition-all duration-150';
+        powerCard.className = 'scada-card rounded-lg px-2.5 py-1.5 flex flex-col justify-between';
+      } else {
+        deltaBadge.textContent = `${delta.toLocaleString('es-VE')} MW`;
+        deltaBadge.className = 'font-bold text-rose-400 animate-pulse';
+        loadBar.className = 'h-full bg-rose-500 transition-all duration-150';
+        powerCard.className = 'scada-card scada-card-red rounded-lg px-2.5 py-1.5 flex flex-col justify-between';
+      }
+
+      // Frequency Card
+      const freqDisplay = document.getElementById('freqDisplay');
+      const freqCard = document.getElementById('freqCard');
+      const freqLed = document.getElementById('freqLed');
+      freqDisplay.innerHTML = `${game.frequency.toFixed(2)} <span class="text-xs font-normal">Hz</span>`;
+
+      if (game.frequency < 59.05) {
+        freqDisplay.className = 'font-mono text-base sm:text-lg font-extrabold text-rose-400 tracking-tight leading-tight animate-pulse';
+        freqCard.className = 'scada-card scada-card-red rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2';
+        freqLed.className = 'w-2 h-2 rounded-full bg-rose-500 animate-ping';
+      } else if (game.frequency < 59.70) {
+        freqDisplay.className = 'font-mono text-base sm:text-lg font-extrabold text-amber-400 tracking-tight leading-tight';
+        freqCard.className = 'scada-card scada-card-amber rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2';
+        freqLed.className = 'w-2 h-2 rounded-full bg-amber-400';
+      } else {
+        freqDisplay.className = 'font-mono text-base sm:text-lg font-extrabold text-cyan-400 tracking-tight leading-tight';
+        freqCard.className = 'scada-card rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2';
+        freqLed.className = 'w-2 h-2 rounded-full bg-emerald-400';
+      }
+
+      // Instability & Guri Cota Card
+      const instabPct = Math.round(game.instability);
+      document.getElementById('instabilityDisplay').textContent = `${instabPct}%`;
+      document.getElementById('instabilityBar').style.width = `${instabPct}%`;
+      document.getElementById('cotaDisplay').textContent = `${game.cotaGuri.toFixed(1)}m`;
+      document.getElementById('darkCountDisplay').textContent = `${darkCount}/24`;
+
+      const instabCard = document.getElementById('instabilityCard');
+      if (instabPct >= 75) {
+        instabCard.className = 'col-span-2 md:col-span-1 scada-card scada-card-red rounded-lg px-2.5 py-1.5 flex flex-col justify-between';
+      } else {
+        instabCard.className = 'col-span-2 md:col-span-1 scada-card rounded-lg px-2.5 py-1.5 flex flex-col justify-between';
+      }
+
+      // Active Event Banner Timer
+      if (game.activeEvent) {
+        const banner = document.getElementById('eventBanner');
+        banner.classList.remove('hidden', 'scada-card-amber', 'scada-card-red', 'scada-card-cyan');
+        if (game.activeEvent.type === 'good') banner.classList.add('scada-card-cyan');
+        else if (game.activeEvent.type === 'danger') banner.classList.add('scada-card-red');
+        else banner.classList.add('scada-card-amber');
+
+        document.getElementById('eventIcon').textContent = game.activeEvent.icon;
+        document.getElementById('eventTag').textContent = game.activeEvent.tag;
+        document.getElementById('eventTitle').textContent = game.activeEvent.title;
+        document.getElementById('eventDesc').textContent = game.activeEvent.desc;
+        document.getElementById('eventTimer').textContent = `${Math.ceil(game.activeEvent.remaining)}s`;
+      }
+
+      // Special Ops Cooldowns
+      updateOpButton('cdBrownout', game.cooldowns.brownout);
+      updateOpButton('cdThermal', game.cooldowns.thermal);
+      updateOpButton('cdPress', game.cooldowns.press);
+      updateOpButton('cdCrew', game.cooldowns.crew);
+
+      updateMapVisuals(delta < 0);
+      updateInspector();
+      renderStateList();
+    }
+
+    function updateOpButton(cdElementId, remaining) {
+      const el = document.getElementById(cdElementId);
+      if (remaining > 0) {
+        el.classList.remove('hidden');
+        el.textContent = `${Math.ceil(remaining)}s`;
+      } else {
+        el.classList.add('hidden');
+      }
+    }
+
+    function updateMapVisuals(isOverloaded = false) {
+      // Update each state polygon & label
+      game.states.forEach(st => {
+        const poly = document.getElementById(`map-poly-${st.id}`);
+        const codeTxt = document.getElementById(`map-code-${st.id}`);
+        const subTxt = document.getElementById(`map-sub-${st.id}`);
+        if (!poly) return;
+
+        const isSelected = st.id === game.selectedStateId;
+        poly.classList.toggle('state-selected', isSelected);
+
+        if (st.active) {
+          // Energized State: glowing cyan/warm gold tint
+          if (st.lockedTimer > 0) {
+            poly.setAttribute('fill', '#3b2608');
+            poly.setAttribute('stroke', '#ffb703');
+          } else {
+            poly.setAttribute('fill', '#0c394a');
+            poly.setAttribute('stroke', '#00f0ff');
+          }
+          poly.setAttribute('stroke-width', isSelected ? '2.4' : '1.2');
+          codeTxt.setAttribute('fill', '#e0f2fe');
+
+          if (st.unrest >= 25) {
+            subTxt.textContent = `🔥${Math.round(st.unrest)}%`;
+            subTxt.setAttribute('fill', '#fbbf24');
+          } else if (st.lockedTimer > 0) {
+            subTxt.textContent = '🔒ON';
+            subTxt.setAttribute('fill', '#fbbf24');
+          } else {
+            subTxt.textContent = '⚡';
+            subTxt.setAttribute('fill', '#38bdf8');
+          }
+        } else {
+          // Blackout / Rationed State: darkened + unrest heat shift
+          if (st.unrest >= 70) {
+            poly.setAttribute('fill', '#4c0519');
+            poly.setAttribute('stroke', '#ff2a5f');
+          } else if (st.unrest >= 35) {
+            poly.setAttribute('fill', '#3a1d0d');
+            poly.setAttribute('stroke', '#f97316');
+          } else {
+            poly.setAttribute('fill', 'url(#blackoutHatch)');
+            poly.setAttribute('stroke', '#475569');
+          }
+          poly.setAttribute('stroke-width', isSelected ? '2.4' : '1.2');
+          codeTxt.setAttribute('fill', '#94a3b8');
+          subTxt.textContent = `🚫${Math.round(st.unrest)}%`;
+          subTxt.setAttribute('fill', st.unrest >= 65 ? '#ff2a5f' : '#fb923c');
+        }
+      });
+
+      // Update Transmission Corridors
+      TRANSMISSION_CORRIDORS.forEach(corridor => {
+        const el = document.getElementById(corridor.id);
+        if (!el) return;
+        const anyActive = corridor.states.some(id => {
+          const s = game.states.find(x => x.id === id);
+          return s && s.active;
+        });
+
+        if (!anyActive) {
+          el.setAttribute('class', 'tx-line-dim');
+        } else if (isOverloaded) {
+          el.setAttribute('class', 'tx-line-overload');
+        } else {
+          el.setAttribute('class', 'tx-line-active');
+        }
+      });
+    }
+
+    function updateInspector() {
+      const st = game.states.find(s => s.id === game.selectedStateId);
+      if (!st) return;
+
+      document.getElementById('inspName').textContent = `${st.name} (${st.id})`;
+      document.getElementById('inspCapital').textContent = st.capital;
+      document.getElementById('inspDemand').textContent = `${st.currentDemand.toLocaleString('es-VE')} MW`;
+      document.getElementById('inspTemp').textContent = `${st.temp}°C`;
+
+      const unrestVal = Math.round(st.unrest);
+      const unrestText = document.getElementById('inspUnrestText');
+      const unrestBar = document.getElementById('inspUnrestBar');
+      unrestText.textContent = `${unrestVal}%`;
+      unrestBar.style.width = `${unrestVal}%`;
+
+      if (unrestVal >= 75) {
+        unrestText.className = 'font-extrabold text-rose-400';
+        unrestBar.className = 'h-full bg-rose-500 transition-all duration-150';
+      } else if (unrestVal >= 40) {
+        unrestText.className = 'font-extrabold text-amber-400';
+        unrestBar.className = 'h-full bg-amber-400 transition-all duration-150';
+      } else {
+        unrestText.className = 'font-extrabold text-emerald-400';
+        unrestBar.className = 'h-full bg-emerald-400 transition-all duration-150';
+      }
+
+      const badge = document.getElementById('inspStatusBadge');
+      const toggleBtn = document.getElementById('inspToggleBtn');
+      const note = document.getElementById('inspNote');
+
+      if (st.lockedTimer > 0) {
+        badge.textContent = `BLINDADO (${Math.ceil(st.lockedTimer)}s)`;
+        badge.className = 'px-2.5 py-1 rounded-md font-mono text-[11px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-400/50';
+        toggleBtn.disabled = true;
+        toggleBtn.className = 'w-full py-2.5 px-4 rounded-lg font-mono text-xs sm:text-sm font-extrabold uppercase tracking-wider bg-slate-800/70 text-slate-500 border border-slate-700 cursor-not-allowed';
+        toggleBtn.innerHTML = `<span>🔒 CIRCUITO BLOQUEADO (${Math.ceil(st.lockedTimer)}s)</span>`;
+        note.textContent = st.lockReason || 'No se puede cortar energía temporalmente.';
+      } else if (st.active) {
+        badge.textContent = 'CON LUZ';
+        badge.className = 'px-2.5 py-1 rounded-md font-mono text-[11px] font-extrabold bg-cyan-500/20 text-cyan-300 border border-cyan-400/50';
+        toggleBtn.disabled = false;
+        toggleBtn.className = 'w-full py-2.5 px-4 rounded-lg font-mono text-xs sm:text-sm font-extrabold uppercase tracking-wider transition active:scale-98 flex items-center justify-center gap-2 bg-rose-600/25 hover:bg-rose-600/40 text-rose-300 border border-rose-500/60 cursor-pointer';
+        toggleBtn.innerHTML = `<span>⚡ CORTAR LUZ (-${st.currentDemand.toLocaleString('es-VE')} MW)</span>`;
+        note.textContent = unrestVal > 0 ? 'Servicio activo: reduciendo malestar social.' : 'Subestación operando dentro de parámetros.';
+      } else {
+        badge.textContent = 'SIN LUZ';
+        badge.className = 'px-2.5 py-1 rounded-md font-mono text-[11px] font-extrabold bg-slate-800 text-rose-400 border border-rose-500/40';
+        toggleBtn.disabled = false;
+        toggleBtn.className = 'w-full py-2.5 px-4 rounded-lg font-mono text-xs sm:text-sm font-extrabold uppercase tracking-wider transition active:scale-98 flex items-center justify-center gap-2 bg-cyan-500/25 hover:bg-cyan-500/40 text-cyan-300 border border-cyan-400/60 cursor-pointer';
+        toggleBtn.innerHTML = `<span>🔌 RESTITUIR SERVICIO (+${st.currentDemand.toLocaleString('es-VE')} MW)</span>`;
+        note.textContent = `Corte rotativo en curso. Calor (${st.temp}°C) elevando malestar.`;
+      }
+    }
+
+    function renderStateList() {
+      const container = document.getElementById('stateListContainer');
+      const sorted = [...game.states];
+
+      if (game.sortBy === 'unrest') {
+        sorted.sort((a, b) => b.unrest - a.unrest || b.currentDemand - a.currentDemand);
+      } else if (game.sortBy === 'mw') {
+        sorted.sort((a, b) => b.currentDemand - a.currentDemand);
+      } else {
+        sorted.sort((a, b) => a.name.localeCompare(b.name));
+      }
+
+      container.innerHTML = sorted.map(st => {
+        const isSel = st.id === game.selectedStateId;
+        const unrestPct = Math.round(st.unrest);
+        const barColor = unrestPct >= 75 ? 'bg-rose-500' : unrestPct >= 40 ? 'bg-amber-400' : 'bg-emerald-400';
+        const rowBorder = isSel ? 'border-cyan-400 bg-[#122238]' : 'border-[#1c3352] bg-[#080d14]/90 hover:border-slate-500';
+        const statusPill = st.lockedTimer > 0
+          ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">🔒${Math.ceil(st.lockedTimer)}s</span>`
+          : st.active
+            ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[10px]">ON</span>`
+            : `<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 text-[10px]">OFF</span>`;
+
+        return `
+          <div data-id="${st.id}" class="state-row flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${rowBorder} cursor-pointer transition">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 font-mono text-xs">
+                <span class="font-extrabold text-white truncate">${st.name}</span>
+                <span class="text-[10px] text-slate-400">${st.temp}°C</span>
+              </div>
+              <div class="flex items-center gap-2 mt-1">
+                <div class="flex-1 h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                  <div class="h-full ${barColor}" style="width: ${unrestPct}%"></div>
+                </div>
+                <span class="font-mono text-[10px] ${unrestPct >= 70 ? 'text-rose-400 font-bold' : 'text-slate-400'} w-8 text-right">${unrestPct}%</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0 font-mono">
+              <span class="text-[11px] font-bold ${st.active ? 'text-amber-300' : 'text-slate-500 line-through'}">${st.currentDemand}MW</span>
+              ${statusPill}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /**
+     * =========================================================================
+     * 11. DYNAMIC TELETYPE NEWS TICKER
+     * =========================================================================
+     */
+    function updateNewsTicker(priorityHeadline = null) {
+      const headlines = [];
+      if (priorityHeadline) headlines.push(priorityHeadline);
+
+      // Context-aware satirical headlines based on current map state
+      const zulia = game.states.find(s => s.id === 'ZUL');
+      if (zulia && !zulia.active && zulia.unrest > 45) {
+        headlines.push('🌡️ Maracaibo a 41°C sin luz: ciudadanos sacan los colchones al techo para agarrar brisa.');
+      }
+
+      const ccs = game.states.find(s => s.id === 'CCS');
+      const darkStates = game.states.filter(s => !s.active);
+      if (ccs && ccs.active && darkStates.length >= 4) {
+        headlines.push(`🏛️ Caracas permanece iluminada mientras ${darkStates.length} estados del interior rotan bloques de racionamiento.`);
+      }
+
+      const hottestState = [...game.states].sort((a, b) => b.unrest - a.unrest)[0];
+      if (hottestState && hottestState.unrest > 65) {
+        headlines.push(`🍳 Reportan primeros toques de calderos en ${hottestState.capital} (${hottestState.name}) tras superar ${Math.round(hottestState.unrest)}% de malestar.`);
+      }
+
+      headlines.push(
+        `⚡ Boletín SEN: Frecuencia operando en ${game.frequency.toFixed(2)} Hz • Embalse del Guri en cota ${game.cotaGuri.toFixed(1)} m.s.n.m.`,
+        '🔌 Recomiendan desconectar cargadores y ajustar el aire acondicionado a 23°C para estabilizar la red.',
+        '🛰️ Centro Nacional de Despacho monitorea líneas troncales de 765 kV desde Guayana hasta Occidente.'
+      );
+
+      const fullString = headlines.join('   •••   ') + '   •••   ';
+      // Duplicate twice for seamless infinite CSS scroll
+      document.getElementById('newsTickerTrack').textContent = fullString + fullString;
+    }
+
+    /**
+     * =========================================================================
+     * 12. EVENT LISTENERS & INITIAL BOOTSTRAP
+     * =========================================================================
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      loadHighScore();
+      buildSvgMap();
+
+      // Start Mode Buttons
+      document.getElementById('btnStartCampaign').addEventListener('click', () => startGame('campaign'));
+      document.getElementById('btnStartEndless').addEventListener('click', () => startGame('endless'));
+
+      // Next Day / Play Again / Menu Buttons
+      document.getElementById('btnNextDay').addEventListener('click', advanceToNextDay);
+      document.getElementById('btnPlayAgain').addEventListener('click', () => startGame(game.mode));
+      document.getElementById('btnBackMenu').addEventListener('click', () => {
+        document.getElementById('endModal').classList.add('hidden');
+        document.getElementById('startModal').classList.remove('hidden');
+        loadHighScore();
+      });
+
+      // Inspector Toggle Button
+      document.getElementById('inspToggleBtn').addEventListener('click', () => {
+        if (!game.running || game.paused) return;
+        toggleStatePower(game.selectedStateId);
+      });
+
+      // State Matrix List Delegation
+      document.getElementById('stateListContainer').addEventListener('click', (e) => {
+        const row = e.target.closest('.state-row');
+        if (!row || !game.running || game.paused) return;
+        const id = row.getAttribute('data-id');
+        selectState(id);
+        toggleStatePower(id);
+      });
+
+      // Sort Buttons
+      document.querySelectorAll('.sort-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          game.sortBy = btn.getAttribute('data-sort');
+          document.querySelectorAll('.sort-btn').forEach(b => {
+            b.className = 'sort-btn px-2 py-1 rounded bg-slate-800/80 text-slate-400 border border-slate-700 hover:text-white';
+          });
+          btn.className = 'sort-btn px-2 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold';
+          renderStateList();
+        });
+      });
+
+      // Special Operations Buttons
+      document.getElementById('opBrownout').addEventListener('click', triggerBrownout);
+      document.getElementById('opThermal').addEventListener('click', triggerThermalPlants);
+      document.getElementById('opPress').addEventListener('click', triggerPressConference);
+      document.getElementById('opCrew').addEventListener('click', triggerRepairCrew);
+
+      // Mute & Pause Buttons
+      document.getElementById('btnMute').addEventListener('click', () => {
+        const muted = sound.toggleMute();
+        document.getElementById('iconSoundOn').classList.toggle('hidden', muted);
+        document.getElementById('iconSoundOff').classList.toggle('hidden', !muted);
+      });
+
+      const togglePause = () => {
+        if (!game.running) return;
+        game.paused = !game.paused;
+        document.getElementById('pauseModal').classList.toggle('hidden', !game.paused);
+      };
+
+      document.getElementById('btnPause').addEventListener('click', togglePause);
+      document.getElementById('btnResume').addEventListener('click', togglePause);
+      document.getElementById('btnQuitToMenu').addEventListener('click', () => {
+        game.running = false;
+        game.paused = false;
+        document.getElementById('pauseModal').classList.add('hidden');
+        document.getElementById('startModal').classList.remove('hidden');
+        loadHighScore();
+      });
+
+      // Keyboard Shortcuts
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'm' || e.key === 'M') {
+          document.getElementById('btnMute').click();
+        }
+        if (!game.running) return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          togglePause();
+        }
+        if (game.paused) return;
+        if (e.key === '1') triggerBrownout();
+        if (e.key === '2') triggerThermalPlants();
+        if (e.key === '3') triggerPressConference();
+        if (e.key === '4') triggerRepairCrew();
+      });
+
+      // Draw initial idle oscilloscope wave on load
+      drawOscilloscope(false);
+    });
+  </script>
+</body>
+</html>
